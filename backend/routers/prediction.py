@@ -23,8 +23,7 @@ def get_prediction(
     valid_symbol(symbol); market = valid_market(market)
     check_rate(f"ai:{current_user.id}", 30, 3600)      # AI calls cost money: 30 per user per hour
     keys = get_user_keys(db, current_user.id)
-    if not keys["groq"] and not keys["google"]:
-        raise HTTPException(status_code=400, detail="No AI API key set. Add a Groq or Google AI key on the API Keys page.")
+    # AI keys are optional here: the forecast itself is statistical. Keys only add news sentiment and wording.
     result = predict(symbol, market, type, groq_key=keys["groq"], tavily_key=keys["tavily"], google_key=keys["google"])
 
     # Save to history
