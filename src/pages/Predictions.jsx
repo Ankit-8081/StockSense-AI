@@ -71,7 +71,7 @@ export default function Predictions() {
         </div>
         <div className="head-actions">
           <Segmented value={predType} onChange={setPredType} label="Prediction horizon"
-            options={[{ value: "intraday", label: "Intraday" }, { value: "delivery", label: "Swing" }]} />
+            options={[{ value: "intraday", label: "Next day" }, { value: "delivery", label: "5 days" }]} />
           <button className="btn btn-primary" onClick={runAll}><Zap size={14} /> Run all</button>
         </div>
       </div>
@@ -132,7 +132,7 @@ export default function Predictions() {
                 {history.slice(0, 10).map((h) => (
                   <tr key={h.id}>
                     <td><Link className="sym" to={`/stock/${h.market}/${h.symbol}`}>{h.symbol}</Link> <span className="tag">{h.market}</span></td>
-                    <td>{h.prediction_type === "intraday" ? "Intraday" : "Swing"}</td>
+                    <td>{h.prediction_type === "intraday" ? "Next day" : "5 days"}</td>
                     <td><DirPill dir={h.direction} /></td>
                     <td className="num">{Math.round(h.confidence * 100)}%</td>
                     <td className="num muted">{new Date(h.created_at).toLocaleDateString()}</td>

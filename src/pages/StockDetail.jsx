@@ -126,19 +126,19 @@ export default function StockDetail() {
             {inWatchlist ? "On your watchlist" : "Add to watchlist"}
           </button>
 
-          <section className="panel" aria-label="AI prediction">
+          <section className="panel" aria-label="Price forecast">
             <div className="panel-head">
               <h2 className="panel-title" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <Activity size={16} color="var(--saffron)" /> AI prediction
+                <Activity size={16} color="var(--saffron)" /> Price forecast
               </h2>
             </div>
             <div className="panel-body" style={{ display: "grid", gap: 12 }}>
               <Segmented block value={predType} onChange={setPredType} label="Prediction horizon"
-                options={[{ value: "intraday", label: "Intraday" }, { value: "delivery", label: "Swing" }]} />
+                options={[{ value: "intraday", label: "Next day" }, { value: "delivery", label: "5 days" }]} />
               <p className="hint" style={{ margin: 0 }}>
                 {predType === "intraday"
-                  ? "Today's move, from 5-minute candles and the latest news."
-                  : "The next 3–10 trading days, from daily data and news sentiment."}
+                  ? "Will it close higher tomorrow? From 5 years of price history, with a backtest of how often the model was right."
+                  : "Will it close higher in 5 trading days? From 5 years of price history, with a backtest of how often the model was right."}
               </p>
               <button className="btn btn-primary btn-block" onClick={fetchPrediction} disabled={loadingPred} style={{ padding: 10 }}>
                 {loadingPred ? "Analyzing…" : prediction ? "Run again" : "Run prediction"}

@@ -55,19 +55,33 @@ export default function PredictionCard({ data, loading, error }) {
 
   if (!data) return null;
 
+  if (data.available === false) {
+    return <div className="notice" role="status"><strong>No forecast for {data.symbol}.</strong> {data.reasoning}</div>;
+  }
+
   const cfg = DIRECTION[data.direction] || DIRECTION.NEUTRAL;
   const confidence = Math.round((data.confidence || 0) * 100);
   const lit = Math.round(confidence / 10);
   const signals = data.technical?.signals || {};
   const tr = data.target_range || {};
-  const fmtMove = (v) => (v < 0 ? `${v}` : data.direction === "DOWN" ? `−${v}` : `+${v}`);
+  const q = data.quant;
+  const bt = q?.backtest;
+  const days = data.horizon_days || (data.prediction_type === "intraday" ? 1 : 5);
+  const pUp = q ? Math.round(q.p_up * 100) : null;
+  const VERDICT = {
+    some_edge: { text: "Beat guessing in past tests", color: "var(--up)" },
+    weak_edge: { text: "Only slightly better than guessing", color: "var(--saffron)" },
+    no_edge:   { text: "Did not beat guessing, treat as no signal", color: "var(--down)" },
+  };
+  const verdict = bt && VERDICT[bt.verdict];
+  const pct = (v) => `${Math.round(v * 100)}%`;
 
   return (
     <article className="panel" aria-label={`${data.symbol} prediction`}>
       <div style={{ padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
           <span className="muted">
-            {data.prediction_type === "intraday" ? "Intraday signal, today" : "Swing signal, 3–10 days"}
+            {`Forecast, next ${days} trading day${days > 1 ? "s" : ""}`}
           </span>
           <span style={{ fontWeight: 600 }}>
             {data.symbol} <span className="tag">{data.market}</span>
@@ -79,10 +93,10 @@ export default function PredictionCard({ data, loading, error }) {
         </p>
 
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: 13 }}>
-          <span className="muted">Confidence</span>
-          <strong>{confidence}%</strong>
+          <span className="muted">{data.direction === "NEUTRAL" ? "Chance of closing higher" : data.direction === "DOWN" ? "Chance of closing lower" : "Chance of closing higher"}</span>
+          <strong>{data.direction === "NEUTRAL" && pUp !== null ? pUp : confidence}%</strong>
         </div>
-        <div className="ticks" style={{ "--c": cfg.color }} role="img" aria-label={`Confidence ${confidence} percent`}>
+        <div className="ticks" style={{ "--c": cfg.color }} role="img" aria-label={`Probability ${confidence} percent`}>
           {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < lit ? "on" : ""} />)}
         </div>
 
@@ -90,19 +104,45 @@ export default function PredictionCard({ data, loading, error }) {
           <dt>Price when analyzed</dt>
           <dd>{symbolOf(data.currency)}{data.current_price?.toLocaleString()}</dd>
           {tr.low !== undefined && tr.high !== undefined && (<>
-            <dt>Expected move</dt>
-            <dd>{fmtMove(tr.low)}% to {fmtMove(tr.high)}%</dd>
+            <dt>Typical move range</dt>
+            <dd>{q ? `${symbolOf(data.currency)}${q.price_range.low.toLocaleString()} to ${symbolOf(data.currency)}${q.price_range.high.toLocaleString()}` : `±${tr.high}%`} (±{tr.high}%)</dd>
           </>)}
-          <dt>News articles used</dt>
-          <dd>{data.news_count}</dd>
+          {data.news_count > 0 && (<><dt>News articles read</dt><dd>{data.news_count}</dd></>)}
         </dl>
       </div>
 
-      <Section title="What drives the signal">
-        <ScoreBar label="News sentiment" score={data.sentiment?.score} />
-        <ScoreBar label="Technicals" score={data.technical?.score} />
-        <ScoreBar label="Combined" score={data.combined_score} />
-      </Section>
+      {bt && (
+        <Section title="How reliable is this model?">
+          <p style={{ color: verdict.color, fontWeight: 600, fontSize: 14, margin: "0 0 10px" }}>{verdict.text}</p>
+          <dl className="kv">
+            <dt>Right on past tests</dt><dd>{pct(bt.accuracy)} of {bt.n_tests}</dd>
+            <dt>Always guessing the common outcome</dt><dd>{pct(bt.baseline)}</dd>
+            {bt.confident_accuracy !== null && (<><dt>When it was confident</dt><dd>{pct(bt.confident_accuracy)} of {bt.confident_calls}</dd></>)}
+          </dl>
+          <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
+            Tested by training only on the past and predicting what came next, across about {Math.round(bt.n_tests / 252 * 10) / 10} years. Not a guarantee of future results.
+          </p>
+        </Section>
+      )}
+
+      {q?.drivers?.length > 0 && (
+        <Section title="What is pushing it">
+          <dl className="kv">
+            {q.drivers.map((d, i) => (
+              <div key={i} style={{ display: "contents" }}>
+                <dt>{d.name}</dt>
+                <dd style={{ color: d.pushes === "up" ? "var(--up)" : "var(--down)" }}>{d.value} {d.pushes === "up" ? "▲" : "▼"}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
+
+      {data.sentiment?.score != null && (
+        <Section title="News mood (not used in the forecast)">
+          <ScoreBar label="News sentiment" score={data.sentiment.score} />
+        </Section>
+      )}
 
       {SIGNALS.some(([, k]) => signals[k] !== undefined && signals[k] !== null) && (
         <Section title="Technical readings">
