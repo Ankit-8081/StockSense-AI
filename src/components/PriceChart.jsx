@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { ComposedChart, Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { RefreshCw } from "lucide-react";
 import { stocksAPI } from "../services/api";
 import { theme } from "../theme";
@@ -13,6 +13,30 @@ const PERIODS = [
   { value: "6M", label: "6M", period: "6mo", interval: "1d" },
   { value: "1Y", label: "1Y", period: "1y",  interval: "1d" },
 ];
+
+const TYPES = [{ value: "line", label: "Line" }, { value: "candle", label: "Candles" }];
+const loadType = () => { try { return localStorage.getItem("chartType") === "candle" ? "candle" : "line"; } catch { return "line"; } };
+
+// One candle: thin wick from low to high, body from open to close. Recharts gives us the
+// low-to-high bar box, so prices map linearly onto it.
+function Candle({ x, y, width, height, payload }) {
+  const { open, close, high, low } = payload;
+  if (open == null || close == null || !(width > 0)) return null;
+  const up = close >= open;
+  const color = up ? theme.up : theme.down;
+  const range = high - low;
+  const py = (v) => (range > 0 ? y + ((high - v) / range) * height : y + height / 2);
+  const bodyW = Math.max(1, width * 0.7);
+  const cx = x + width / 2;
+  const top = py(Math.max(open, close));
+  const bodyH = Math.max(1, py(Math.min(open, close)) - top);
+  return (
+    <g>
+      <line x1={cx} x2={cx} y1={y} y2={y + height} stroke={color} strokeWidth={1} />
+      <rect x={cx - bodyW / 2} y={top} width={bodyW} height={bodyH} fill={color} />
+    </g>
+  );
+}
 
 const parse = (t) => new Date(String(t).replace(" ", "T"));
 const fmtTime = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
@@ -46,6 +70,9 @@ function ChartTooltip({ active, payload, label, currency }) {
     <div style={{ background: theme.panel, border: `1px solid ${theme.rule}`, borderRadius: 6, padding: "10px 12px", fontSize: 12 }}>
       <div style={{ color: theme.mute }}>{stamp}</div>
       <div style={{ fontWeight: 600, fontSize: 15, margin: "2px 0 4px" }}>{s}{d.close?.toLocaleString()}</div>
+      {d.open != null && (
+        <div style={{ color: theme.mute }}>Open {s}{d.open.toLocaleString()}</div>
+      )}
       <div style={{ color: theme.mute }}>
         High {s}{d.high?.toLocaleString()} · Low {s}{d.low?.toLocaleString()}
       </div>
@@ -68,6 +95,8 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
   const [candles, setCandles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [chartType, setChartType] = useState(loadType);
+  const changeType = (v) => { setChartType(v); try { localStorage.setItem("chartType", v); } catch { /* private mode */ } };
 
   const period = PERIODS.find((p) => p.value === selected);
 
@@ -90,7 +119,10 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
   const isUp = candles.length > 1 && candles[candles.length - 1]?.close >= candles[0]?.close;
   const color = isUp ? theme.up : theme.down;
 
-  const data = candles;
+  const data = useMemo(() => candles.map((c) => {
+    const high = c.high ?? c.close, low = c.low ?? c.close;
+    return { ...c, open: c.open ?? c.close, high: Math.max(high, c.close), low: Math.min(low, c.close) };
+  }).map((c) => ({ ...c, range: [c.low, c.high] })), [candles]);
   const ticks = useMemo(() => buildTicks(data, selected), [data, selected]);
 
   const formatX = (val) => {
@@ -106,7 +138,10 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
     <section className="panel" aria-label={`${symbol} price chart`}>
       <div className="panel-head">
         <h2 className="panel-title">Price</h2>
-        <Segmented value={selected} onChange={setSelected} options={PERIODS} label="Chart period" />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <Segmented value={chartType} onChange={changeType} options={TYPES} label="Chart type" />
+          <Segmented value={selected} onChange={setSelected} options={PERIODS} label="Chart period" />
+        </div>
       </div>
       <div className="panel-body" style={{ paddingLeft: 4 }}>
         {loading ? (
@@ -119,7 +154,7 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
           </div>
         ) : (
           <ResponsiveContainer width="100%" height={300}>
-            <AreaChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+            <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="fillPrice" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={color} stopOpacity={0.22} />
@@ -134,9 +169,11 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
                 tickFormatter={(v) => `${symbolOf(currency)}${v.toLocaleString()}`} />
               <Tooltip isAnimationActive={false} content={<ChartTooltip currency={currency} />} cursor={{ stroke: theme.mute, strokeDasharray: "3 3" }} />
               <ReferenceLine y={candles[0]?.close} stroke={theme.mute} strokeDasharray="4 4" strokeOpacity={0.5} />
-              <Area type="linear" dataKey="close" stroke={color} strokeWidth={2} fill="url(#fillPrice)"
-                connectNulls={false} dot={false} activeDot={{ r: 4, fill: color, stroke: theme.ink }} />
-            </AreaChart>
+              {chartType === "candle"
+                ? <Bar dataKey="range" shape={<Candle />} isAnimationActive={false} />
+                : <Area type="linear" dataKey="close" stroke={color} strokeWidth={2} fill="url(#fillPrice)"
+                    connectNulls={false} dot={false} activeDot={{ r: 4, fill: color, stroke: theme.ink }} />}
+            </ComposedChart>
           </ResponsiveContainer>
         )}
       </div>
