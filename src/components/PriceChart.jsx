@@ -38,6 +38,24 @@ function Candle({ x, y, width, height, payload }) {
   );
 }
 
+// The 1D/1W feeds are near-tick data (open = high = low = close), which draws as dots.
+// Group rows into real candles, capped so each one stays wide enough to read.
+const MAX_CANDLES = 150;
+function resample(rows) {
+  const g = Math.ceil(rows.length / MAX_CANDLES);
+  if (g <= 1) return rows;
+  const out = [];
+  for (let i = 0; i < rows.length; i += g) {
+    const b = rows.slice(i, i + g);
+    out.push({
+      time: b[0].time, open: b[0].open, close: b[b.length - 1].close,
+      high: Math.max(...b.map((r) => r.high)), low: Math.min(...b.map((r) => r.low)),
+      volume: b.reduce((n, r) => n + (r.volume || 0), 0),
+    });
+  }
+  return out;
+}
+
 const parse = (t) => new Date(String(t).replace(" ", "T"));
 const fmtTime = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
 const fmtDay = (d) => d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" });
@@ -119,10 +137,13 @@ export default function PriceChart({ symbol, market, currency = "INR", fetchHist
   const isUp = candles.length > 1 && candles[candles.length - 1]?.close >= candles[0]?.close;
   const color = isUp ? theme.up : theme.down;
 
-  const data = useMemo(() => candles.map((c) => {
-    const high = c.high ?? c.close, low = c.low ?? c.close;
-    return { ...c, open: c.open ?? c.close, high: Math.max(high, c.close), low: Math.min(low, c.close) };
-  }).map((c) => ({ ...c, range: [c.low, c.high] })), [candles]);
+  const data = useMemo(() => {
+    const rows = candles.map((c) => {
+      const high = c.high ?? c.close, low = c.low ?? c.close;
+      return { ...c, open: c.open ?? c.close, high: Math.max(high, c.close), low: Math.min(low, c.close) };
+    });
+    return (chartType === "candle" ? resample(rows) : rows).map((c) => ({ ...c, range: [c.low, c.high] }));
+  }, [candles, chartType]);
   const ticks = useMemo(() => buildTicks(data, selected), [data, selected]);
 
   const formatX = (val) => {
