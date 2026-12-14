@@ -5,6 +5,7 @@ direction, because only the quant model has been validated against history.
 """
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from services.quant_model import forecast
 from services.stock_data import get_quote
 
@@ -35,8 +36,22 @@ def _template(q: dict, name: str) -> tuple[str, list]:
     return f"{head} {verdict}", ["Unexpected news or results can move the price far beyond the expected range", "Past patterns may not repeat"]
 
 
+_pool = ThreadPoolExecutor(max_workers=4)
+EXTRAS_TIMEOUT = 15  # seconds. The forecast never waits longer than this for the LLM extras
+
+
 def _llm_extras(symbol, market, quote, q, tavily_key, groq_key, google_key):
-    """Sentiment and wording from an LLM. Fully optional: returns whatever it could get."""
+    """Sentiment and wording from an LLM, capped in time. The forecast is returned even if this fails."""
+    fut = _pool.submit(_llm_extras_inner, symbol, market, quote, q, tavily_key, groq_key, google_key)
+    try:
+        return fut.result(timeout=EXTRAS_TIMEOUT)
+    except (FutTimeout, Exception) as e:
+        log.info("LLM extras skipped: %s", type(e).__name__)
+        return {"sentiment": {"score": None, "label": None, "key_themes": [], "summary": ""}, "news_count": 0,
+                "reasoning": None, "key_risks": None}
+
+
+def _llm_extras_inner(symbol, market, quote, q, tavily_key, groq_key, google_key):
     out = {"sentiment": {"score": None, "label": None, "key_themes": [], "summary": ""}, "news_count": 0,
            "reasoning": None, "key_risks": None}
     if not (groq_key or google_key):
@@ -81,7 +96,8 @@ def predict(symbol: str, market: str, prediction_type: str = "delivery",
                 "target_range": {}, "combined_score": 0, "sentiment": {"score": None, "label": None, "key_themes": [], "summary": ""},
                 "technical": {"score": None, "signals": {}}, "news_count": 0, "quant": None}
 
-    extras = _llm_extras(symbol, market, quote, q, tavily_key, groq_key, google_key)
+    # Groq only (free, fails fast). Gemini retries for minutes when quota runs out, and extras are optional anyway.
+    extras = _llm_extras(symbol, market, quote, q, tavily_key, groq_key, None)
     reasoning, risks = _template(q, quote.get("name") or symbol.upper())
     reasoning = extras["reasoning"] or reasoning
     risks = extras["key_risks"] or risks
